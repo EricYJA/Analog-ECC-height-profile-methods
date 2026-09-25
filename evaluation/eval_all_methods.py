@@ -2,18 +2,23 @@
 
 Run from the repository root with the package installed::
 
-    python evaluation/test_all_methods.py --output-dir evaluation/roth_results
-    python evaluation/test_all_methods.py --output-dir evaluation/roth_results --resume
+    python evaluation/eval_all_methods.py --output-dir evaluation/roth_results
+    python evaluation/eval_all_methods.py --output-dir evaluation/roth_results --resume
 
 Defaults sweep 5 <= n <= 16, 2 <= k <= n-2, 2 <= m <= n-k,
-with 50 accepted matrices per triple. A small run is, for example::
+with 50 accepted matrices per triple. Candidates are G=[I_k | P], with entries
+of P drawn uniformly from the integers in [-50, 50]. --entry-bound B changes
+that range to [-B, B]. A small run is, for example::
 
-    python evaluation/test_all_methods.py --n-max 5 --samples 2 --output-dir /tmp/roth-small
+    python evaluation/eval_all_methods.py --n-max 5 --samples 2 --output-dir /tmp/roth-small
 
 summary.csv contains method/backend averages; details.csv contains individual
 results. checkpoints/*.json store the actual matrices, RNG state, and each
-completed call. Resume requires the same experiment options and installed
-backends. --max-attempts is a per-matrix sampling budget for each invocation;
+completed call. Resume requires the same experiment options (including the
+entry bound) and installed backends. Older manifests without an entry bound
+use 5 and require --entry-bound 5 on resume. Use a new output directory when
+changing the bound to keep sampling distributions separate.
+--max-attempts is a per-matrix sampling budget for each invocation;
 resuming an exhausted combination continues its random stream with a new budget.
 Errors are recorded and retained on resume. Use a new output directory to retest
 after changing implementations. Run only one process per output directory.
@@ -169,7 +174,7 @@ def generate_sample(state, args, path):
     rng.bit_generator.state = state["rng_state"]
     state["sampling_exhausted"] = False
     for attempt in range(1, args.max_attempts + 1):
-        P = rng.integers(-5, 6, size=(k, n - k))
+        P = rng.integers(-args.entry_bound, args.entry_bound + 1, size=(k, n - k))
         G = np.column_stack((np.eye(k, dtype=int), P))
         state["attempts"] += 1
         state["rng_state"] = rng.bit_generator.state
@@ -299,7 +304,7 @@ def write_summary(output, summaries):
 def prepare_output(args, backends, available):
     config = {name: getattr(args, name) for name in (
         "n_min", "n_max", "k_min", "k_max", "m_min", "m_max", "samples",
-        "seed", "rank_tol", "rtol", "atol", "num_threads",
+        "seed", "entry_bound", "rank_tol", "rtol", "atol", "num_threads",
     )}
     config.update(backends=backends, package_version=heights.__version__,
                   numpy_version=np.__version__, scipy_version=scipy.__version__,
@@ -311,9 +316,14 @@ def prepare_output(args, backends, available):
         if not path.exists():
             raise ValueError("--resume requires an existing manifest.json in --output-dir.")
         previous = json.loads(path.read_text(encoding="utf-8"))
-        if previous.get("schema_version") != 1 or previous.get("config") != config:
+        previous_config = previous.get("config")
+        if isinstance(previous_config, dict):
+            # Schema-1 runs predating --entry-bound always sampled [-5, 5].
+            previous_config = {"entry_bound": 5, **previous_config}
+        if previous.get("schema_version") != 1 or previous_config != config:
             raise ValueError("Resume configuration differs from manifest.json; use the same "
-                             "experiment options and environment, or a new output directory.")
+                             "experiment options and environment, or a new output directory. "
+                             "Older manifests without entry_bound require --entry-bound 5.")
     else:
         if args.output_dir.exists() and any(args.output_dir.iterdir()):
             raise ValueError("Output directory is not empty; use --resume or a new directory.")
@@ -421,6 +431,9 @@ def parse_args(argv=None):
     parser.add_argument("--m-max", type=positive_integer, default=None)
     parser.add_argument("--samples", type=positive_integer, default=50)
     parser.add_argument("--seed", type=int, default=20260924)
+    parser.add_argument("--entry-bound", type=positive_integer, default=50,
+                        help="sample P entries uniformly from integers in [-B, B] (default: 50)",
+                        metavar="B")
     parser.add_argument("--max-attempts", type=positive_integer, default=10000,
                         help="candidate limit per new matrix per invocation (default: 10000)")
     parser.add_argument("--rank-tol", type=nonnegative_float, default=1e-10)
@@ -430,7 +443,7 @@ def parse_args(argv=None):
                         help="workers for cpp/cpp-highs; python/cpp-glpk always use 1")
     parser.add_argument("--backends", nargs="+", choices=BACKENDS,
                         help="default: every installed backend")
-    parser.add_argument("--output-dir", type=Path, default=Path("evaluation/roth_results"))
+    parser.add_argument("--output-dir", type=Path, default=Path("evaluation/results"))
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     if (args.n_min < 5 or args.n_max > 16 or args.n_min > args.n_max

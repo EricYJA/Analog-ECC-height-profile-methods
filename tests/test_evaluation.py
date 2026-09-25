@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "evaluation" / "test_all_methods.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "evaluation" / "eval_all_methods.py"
 if not SCRIPT.is_file():
     pytest.skip("Standalone evaluation scripts are not included in source distributions.",
                 allow_module_level=True)
@@ -40,12 +40,20 @@ def fake_result(value=3.0, seconds=0.25, status="ok"):
 
 def test_default_inclusive_sweep():
     args = benchmark.parse_args([])
+    assert args.entry_bound == 50
     triples = list(benchmark.parameter_triples(args))
     expected = {(n, k, m) for n in range(5, 17)
                 for k in range(2, n - 1) for m in range(2, n - k + 1)}
     assert set(triples) == expected
     assert len(triples) == 454
     assert len(triples) * args.samples == 22700
+
+
+@pytest.mark.parametrize("entry_bound", ["0", "-1", "1.5"])
+def test_entry_bound_must_be_a_positive_integer(entry_bound):
+    with pytest.raises(SystemExit) as exc:
+        benchmark.parse_args(["--entry-bound", entry_bound])
+    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize("k,r", [(2, 3), (3, 2), (8, 8), (14, 2), (2, 0)])
@@ -78,8 +86,9 @@ def test_distance_filter_checks_linear_combinations_not_just_rows():
     assert benchmark.minimum_distance_exceeds(good, 3, 1e-10)
 
 
-def test_generated_integer_matrices_have_required_distance_and_repeat(tmp_path):
-    args = small_args(tmp_path)
+@pytest.mark.parametrize("entry_bound", [5, 50])
+def test_generated_integer_matrices_have_required_distance_and_repeat(tmp_path, entry_bound):
+    args = small_args(tmp_path, "--entry-bound", str(entry_bound))
     args.rank_tol = 1e-10
     paths = [tmp_path / "a.json", tmp_path / "b.json"]
     for path in paths:
@@ -89,12 +98,52 @@ def test_generated_integer_matrices_have_required_distance_and_repeat(tmp_path):
             G = np.array(state["samples"][-1]["G"])
             assert np.issubdtype(G.dtype, np.integer)
             np.testing.assert_array_equal(G[:, :2], np.eye(2))
-            assert np.all((-5 <= G[:, 2:]) & (G[:, 2:] <= 5))
+            assert np.all((-entry_bound <= G[:, 2:]) & (G[:, 2:] <= entry_bound))
             # Independent exact integer determinant test for d>3, k=2.
             for i, j in combinations(range(5), 2):
                 assert G[0, i] * G[1, j] - G[0, j] * G[1, i] != 0
             state = benchmark.load_state(path, (5, 2, 3), args.seed)
     assert json.loads(paths[0].read_text()) == json.loads(paths[1].read_text())
+    if entry_bound == 50:
+        assert any(np.max(np.abs(np.array(sample["G"])[:, 2:])) > 5
+                   for sample in state["samples"])
+
+
+def test_default_bound_samples_previously_stalled_mds_case(tmp_path):
+    args = small_args(tmp_path, "--max-attempts", "100")
+    path = tmp_path / "mds.json"
+    state = benchmark.load_state(path, (15, 6, 9), args.seed)
+    for _ in range(3):
+        assert benchmark.generate_sample(state, args, path)
+    assert len(state["samples"]) == 3
+    assert not state["sampling_exhausted"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_resume_requires_matching_entry_bound(tmp_path, monkeypatch, legacy):
+    entry_bound = 5 if legacy else 50
+    args = small_args(tmp_path, "--entry-bound", str(entry_bound))
+    monkeypatch.setattr(benchmark, "warm_up", lambda *a: None)
+    monkeypatch.setattr(benchmark, "evaluate", lambda *a: fake_result())
+    assert benchmark.run(args) == 0
+    manifest_path = args.output_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest["config"]["entry_bound"] == entry_bound
+    if legacy:
+        del manifest["config"]["entry_bound"]
+        benchmark.write_json(manifest_path, manifest)
+    snapshot = {path: path.read_bytes() for path in args.output_dir.rglob("*")
+                if path.is_file()}
+
+    args.resume = True
+    args.entry_bound = 50 if legacy else 5
+    with pytest.raises(ValueError, match="configuration differs"):
+        benchmark.run(args)
+    assert all(path.read_bytes() == content for path, content in snapshot.items())
+
+    args.entry_bound = entry_bound
+    assert benchmark.run(args) == 0
+    assert all(path.read_bytes() == content for path, content in snapshot.items())
 
 
 def test_method_selection_and_mds_applicability():
