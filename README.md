@@ -55,6 +55,20 @@ h_m_roth_primal_combinatorial(G, 1, backend="cpp", num_threads=1)
 
 An unavailable backend raises an installation error. Unsupported combinations raise an argument error. Calls never switch to another backend automatically.
 
+## Evaluation
+
+**Primal combinatorial** (`h_m_roth_primal_combinatorial`) is the default
+method for computing the height profile. It uses the Python backend by
+default; native-enabled installations can select `backend="cpp"`.
+
+The evaluation figures compare method runtimes across `(n, k, m)`
+configurations, with separate plots for Python and C++ implementations.
+Linear plots show absolute runtimes, while logarithmic plots make
+differences across orders of magnitude easier to compare.
+
+See [evaluation results](evaluation/README.md) for the figures, benchmark
+setup, and main observations.
+
 ## Documentation and examples
 
 - [Installation and native builds](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md)
