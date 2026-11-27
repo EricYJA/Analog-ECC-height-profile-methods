@@ -35,14 +35,14 @@ def test_wheel_contains_package_and_legacy_shim(built_wheel):
         names = archive.namelist()
         assert "analog_ecc_heights/__init__.py" in names
         assert "solve_m_height_cpp.py" in names
-        assert not any("/cpp_backend/src/" in name for name in names)
+        assert not any("/cpp_backend/src/" in name or "/cuda_backend/src/" in name for name in names)
         metadata_name = next(name for name in names if name.endswith(".dist-info/METADATA"))
         metadata = archive.read(metadata_name).decode()
         assert "Name: analog-ecc-heights\n" in metadata
         assert "Version: 0.1.2\n" in metadata
         assert "Requires-Python: >=3.10" in metadata
         native = any(
-            name.startswith(tuple(f"analog_ecc_heights/cpp_backend/_{part}." for part in ("comb", "glpk", "highs")))
+            name.startswith(("analog_ecc_heights/cpp_backend/_", "analog_ecc_heights/cuda_backend/_"))
             and name.endswith((".so", ".pyd"))
             for name in names
         )
@@ -79,7 +79,7 @@ def test_installed_wheel_works_outside_checkout(built_wheel, tmp_path):
     )
     with zipfile.ZipFile(built_wheel) as archive:
         native = any(
-            name.startswith(tuple(f"analog_ecc_heights/cpp_backend/_{part}." for part in ("comb", "glpk", "highs")))
+            name.startswith(("analog_ecc_heights/cpp_backend/_", "analog_ecc_heights/cuda_backend/_"))
             and name.endswith((".so", ".pyd"))
             for name in archive.namelist()
         )
@@ -91,6 +91,8 @@ import sys
 
 class BlockNative(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
+        if fullname == "analog_ecc_heights.cuda_backend._cuda_comb":
+            raise AssertionError("Default API attempted to load the CUDA extension")
         if fullname == "solve_m_height_cpp" or fullname in tuple("analog_ecc_heights.cpp_backend." + x for x in ("_comb", "_glpk", "_highs")):
             raise AssertionError("Default API attempted to load the native extension")
 
@@ -105,6 +107,10 @@ assert abs(heights.h_m_roth_primal_combinatorial(G, 1) - 1.0) < 1e-9
 sys.meta_path.remove(blocker)
 
 available = heights.available_backends()
+if "cuda" in available:
+    assert heights.h_m_roth_mds_combinatorial(G, 2, backend="cuda") == 1.
+    assert heights.h_m_roth_primal_combinatorial(G, None, backend="cuda") == [1., 1.]
+    assert heights.h_m_roth_dual_combinatorial_generator(G, 1, backend="cuda") == 1.
 import solve_m_height_cpp as legacy
 for backend, symbol in (("cpp", "h_m_roth_primal_combinatorial"),
                         ("cpp-glpk", "h_m_roth_primal_lp_glpk"),
@@ -143,8 +149,8 @@ print(json.dumps(available))
     capabilities = json.loads(result.stdout.strip().splitlines()[-1])
     expected = os.environ.get("ANALOG_ECC_EXPECT_NATIVE")
     if expected is not None:
-        names = {"comb": "cpp", "glpk": "cpp-glpk", "highs": "cpp-highs"}
-        assert capabilities == ["python"] + [names[x] for x in ("comb", "glpk", "highs") if x in expected.split(",")]
+        names = {"comb": "cpp", "glpk": "cpp-glpk", "highs": "cpp-highs", "cuda": "cuda"}
+        assert capabilities == ["python"] + [backend for key, backend in names.items() if key in expected.split(",")]
 
 
 
@@ -168,6 +174,12 @@ def test_sdist_includes_native_build_sources():
         *[f"src/analog_ecc_heights/cpp_backend/src/methods_{family}_lp_{part}.cc" for family in ("jiang", "roth") for part in ("glpk", "highs")],
         "src/analog_ecc_heights/cpp_backend/src/methods_roth_comb.cc",
         "src/analog_ecc_heights/cpp_backend/src/methods_roth_mds_comb.cc",
+        "src/analog_ecc_heights/cuda_backend/src/binding.cc",
+        "src/analog_ecc_heights/cuda_backend/src/mds.hh",
+        "src/analog_ecc_heights/cuda_backend/src/mds.cu",
+        "src/analog_ecc_heights/cuda_backend/src/common.cuh",
+        "src/analog_ecc_heights/cuda_backend/src/general.cu",
+        "src/analog_ecc_heights/cuda_backend/src/general.hh",
         "tests/native/test_main.cc",
     } <= names
     assert not any(name.endswith((".so", ".pyd", ".pyc")) for name in names)

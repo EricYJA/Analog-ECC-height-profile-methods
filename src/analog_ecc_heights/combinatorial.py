@@ -24,13 +24,13 @@ def h_m_roth_primal_combinatorial(G, m=None, *, backend="python", tol=1e-10, num
 
     G must have full row rank. Scalar indices satisfy 0 <= m < n.
     The finite profile uses minimum distance d under tol; d=1 returns [].
-    It shares work across heights. Backends: python, cpp.
+    It shares work across heights. Backends: python, cpp, cuda.
     """
     return _solve("h_m_roth_primal_combinatorial", G, m, backend, tol, num_threads)
 
 
 def h_m_roth_primal_combinatorial_pruning(G, m, *, backend="python", tol=1e-10, num_threads=None):
-    """Compute a scalar primal combinatorial height with pruning."""
+    """Compute a scalar primal combinatorial height with pruning on Python or C++."""
     return _solve("h_m_roth_primal_combinatorial_pruning", G, m, backend, tol, num_threads)
 
 

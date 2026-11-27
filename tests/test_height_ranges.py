@@ -60,7 +60,7 @@ for threads in ((1, 4) if backend == "cpp-highs" else (1,)):
                    check=True, capture_output=True, text=True, timeout=20)
 
 
-@pytest.mark.parametrize("backend", ("python", "cpp"))
+@pytest.mark.parametrize("backend", ("python", "cpp", "cuda"))
 @pytest.mark.parametrize("G, expected", [
     (np.array([[0., 0., 1., 2.]]), [2.]),
     (np.array([[0., 1., 2., 4.]]), [2., 4.]),
@@ -71,8 +71,12 @@ for threads in ((1, 4) if backend == "cpp-highs" else (1,)):
 def test_finite_profile_boundaries(backend, G, expected):
     if backend not in heights.available_backends():
         pytest.skip(f"{backend} is not installed")
-    direct = (import_module("analog_ecc_heights.py_backend.roth_comb")
-              if backend == "python" else load_native(backend))
+    if backend == "cuda":
+        direct = import_module("analog_ecc_heights.cuda_backend").load_native()
+    elif backend == "python":
+        direct = import_module("analog_ecc_heights.py_backend.roth_comb")
+    else:
+        direct = load_native(backend)
     for threads in ((1, 4) if backend == "cpp" else (1,)):
         entries = (
             (heights.h_m_roth_primal_combinatorial,

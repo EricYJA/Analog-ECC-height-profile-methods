@@ -20,7 +20,7 @@ def main():
     print(f"{'Method':<16} {'Backend':<12} {'Height':>10} {'Seconds':>10}")
     for family, function, backends in (
         ("LP", h_m_roth_primal_lp, ("python", "cpp-glpk", "cpp-highs")),
-        ("Combinatorial", h_m_roth_primal_combinatorial, ("python", "cpp")),
+        ("Combinatorial", h_m_roth_primal_combinatorial, ("python", "cpp", "cuda")),
     ):
         for backend in backends:
             if backend not in available:

@@ -19,13 +19,15 @@ LP_METHODS = (
     heights.h_m_roth_dual_lp,
 )
 CAPPED_METHODS = LP_METHODS[1:]
-GENERATOR_METHODS = (
-    heights.h_m_roth_primal_combinatorial,
-    heights.h_m_roth_primal_combinatorial_pruning,
-    heights.h_m_roth_dual_combinatorial_generator,
-)
 LP_BACKENDS = ("python", "cpp-glpk", "cpp-highs")
-COMB_BACKENDS = ("python", "cpp")
+COMB_BACKENDS = ("python", "cpp", "cuda")
+
+
+def generator_methods(backend):
+    methods = [heights.h_m_roth_primal_combinatorial, heights.h_m_roth_dual_combinatorial_generator]
+    if backend != "cuda":
+        methods.append(heights.h_m_roth_primal_combinatorial_pruning)
+    return methods
 
 
 def require_backend(backend):
@@ -57,7 +59,7 @@ def test_available_backend_names_match_native_features():
     assert isinstance(available, list)
     assert available[0] == "python"
     assert len(available) == len(set(available))
-    assert set(available) <= {"python", "cpp", "cpp-glpk", "cpp-highs"}
+    assert set(available) <= {"python", "cpp", "cpp-glpk", "cpp-highs", "cuda"}
     from analog_ecc_heights.cpp_backend.adapter import load_native
     for backend in ("cpp", "cpp-glpk", "cpp-highs"):
         try:
@@ -88,7 +90,7 @@ def test_public_combinatorial_and_profile_agreement(backend, code_pair):
     profile_reference = []
     for m in range(G.shape[1]):
         expected = heights.h_m_roth_primal_lp(G, m)
-        for method in GENERATOR_METHODS:
+        for method in generator_methods(backend):
             assert_height(method(G, m, backend=backend, num_threads=1), expected)
         assert_height(heights.h_m_roth_dual_combinatorial_parity(
             H, m, backend=backend, num_threads=1), expected)
@@ -160,19 +162,19 @@ def test_near_rank_parent_scale_is_preserved(backend):
     require_backend(backend)
     G = np.array([[1., 1e-12]])
     for tol, expected in ((1e-10, float("inf")), (1e-14, 1e12)):
-        for method in GENERATOR_METHODS:
+        for method in generator_methods(backend):
             assert_height(method(G, 1, backend=backend, tol=tol, num_threads=1), expected)
         np.testing.assert_allclose(heights.h_m_roth_primal_combinatorial(
             G, backend=backend, tol=tol, num_threads=1),
             [expected] if np.isfinite(expected) else [])
 
 
-@pytest.mark.parametrize("backend", ("python", "cpp", "cpp-glpk", "cpp-highs"))
+@pytest.mark.parametrize("backend", ("python", "cpp", "cuda", "cpp-glpk", "cpp-highs"))
 def test_array_layouts_and_real_input_conversion(backend):
     require_backend(backend)
     G, H = systematic_pair(np.array([[1., 1.], [1., 2.]]))
     if backend in COMB_BACKENDS:
-        methods = [(method, G) for method in GENERATOR_METHODS]
+        methods = [(method, G) for method in generator_methods(backend)]
         methods.append((heights.h_m_roth_dual_combinatorial_parity, H))
     else:
         methods = [(method, G) for method in LP_METHODS]
@@ -195,7 +197,7 @@ def test_parallel_requests_match_build_capabilities(backend):
     assert info.HAS_OPENMP is True
     G, H = systematic_pair(np.array([[1., 1.], [1., 2.]]))
     if backend == "cpp":
-        methods = [(method, G) for method in GENERATOR_METHODS]
+        methods = [(method, G) for method in generator_methods(backend)]
         methods += [(heights.h_m_roth_dual_combinatorial_parity, H),
                     (heights.h_m_roth_mds_combinatorial, G),
                     (heights.h_m_roth_mds_combinatorial_parity, H)]
@@ -249,7 +251,7 @@ def test_highs_recovers_from_tiny_coefficient_warning(threads):
                                  early_quit_threshold=1.5), 1.5)
 
 
-@pytest.mark.parametrize("backend", ("python", "cpp", "cpp-glpk", "cpp-highs"))
+@pytest.mark.parametrize("backend", ("python", "cpp", "cuda", "cpp-glpk", "cpp-highs"))
 @pytest.mark.parametrize("n", (3, 5, 6))
 def test_spherical_parity_code_published_heights(backend, n):
     # Roth et al. (2026), Example 1, Eqs. (25)-(27); h_2 also follows from
@@ -271,7 +273,7 @@ def test_spherical_parity_code_published_heights(backend, n):
     if backend in COMB_BACKENDS:
         for m in range(1, min(n, 4)):
             expected = (h1, h2)[m - 1] if m < 3 else float("inf")
-            for method in GENERATOR_METHODS:
+            for method in generator_methods(backend):
                 assert_height(method(G, m, backend=backend, num_threads=1), expected)
             assert_height(heights.h_m_roth_dual_combinatorial_parity(
                 H, m, backend=backend, num_threads=1), expected)

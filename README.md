@@ -1,99 +1,52 @@
 # analog-ecc-heights
 
-Python and C++ methods for computing the height profile of analog error-correcting codes, including Jiang's LP formulations and Roth's LP and combinatorial formulations. The distribution is **`analog-ecc-heights`**; the Python import is **`analog_ecc_heights`**.
+Compute an individual height or the finite height profile of an analog error-correcting code. The package implements Jiang’s and Roth’s linear-programming (LP) methods and Roth’s combinatorial methods.
 
-One package provides a NumPy/SciPy implementation by default and optional native backends. Installing native support does not change the default backend.
+## Quick start
 
-## Install
-
-Requires Python 3.10 or later. Install the published package from [PyPI](https://pypi.org/project/analog-ecc-heights/):
+Install the Python backend with Python 3.10 or later.
 
 ```bash
 python -m pip install analog-ecc-heights
 ```
 
-Pip installs NumPy >=1.23 and SciPy >=1.9 automatically. Version [0.1.2](https://pypi.org/project/analog-ecc-heights/0.1.2/) is available as a Python wheel and source archive.
-
-Use an existing Python environment or follow the [environment setup guide](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md#choose-a-python-environment) to create a virtual environment or use Conda. If your Python command is `python3` or `py`, use it in place of `python`.
-
-The default installation does not invoke CMake or require a compiler, Eigen, GLPK, or a separately installed HiGHS library. Native support is an optional source build of this same distribution; see [native installation](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md#install-optional-native-backends). To install from a checkout, see [source installation](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md#get-the-source).
-
-**Recommended for C++ combinatorial methods.** First make sure Eigen headers, Python development headers, and a C++17 compiler with OpenMP support are installed. From the root of a cloned repository or extracted source release, run
+To enable the C++ combinatorial backend, install from the repository root with the native build prerequisites in place. [Build requirements](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md#install-optional-native-backends)
 
 ```bash
 python -m pip install . -Cwheel.cmake=true
 ```
 
-The `.` refers to the current directory containing `pyproject.toml`. The flag enables the native build, which builds the combinatorial extension by default. After installation, pass `backend="cpp"` when calling a combinatorial method.
+Select it with `backend="cpp"` when calling a combinatorial method.
 
-## Use
-
-```python
-import numpy as np
-from analog_ecc_heights import (
-    available_backends,
-    h_m_roth_primal_lp,
-    h_m_roth_primal_combinatorial,
-)
-
-G = np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 1.0]])
-
-print(h_m_roth_primal_lp(G, 1))                         # 2.0
-print(h_m_roth_primal_lp(G, 1, early_quit_threshold=1.5)) # 1.5
-print(h_m_roth_primal_combinatorial(G))                # [2.0]
-print(available_backends())                           # ["python"] in a default install
-```
-
-With `m=None`, the primal combinatorial method returns the finite profile `[h_1, ..., h_(d-1)]`, where `d` is the minimum distance under `tol`. Its length is `d-1`; codes with `d=1` return `[]`.
-
-For a native-enabled installation, select the implementation explicitly:
+Pass a generator matrix to the primal combinatorial method. Omit `m` for the finite profile, or give an index for a single height.
 
 ```python
-h_m_roth_primal_lp(G, 1, backend="cpp-glpk")
-h_m_roth_primal_lp(G, 1, backend="cpp-highs", num_threads=1)
-h_m_roth_primal_combinatorial(G, 1, backend="cpp", num_threads=1)
+from analog_ecc_heights import h_m_roth_primal_combinatorial
+
+G = [[1.0, -2.0, 4.0]]
+print(h_m_roth_primal_combinatorial(G))     # [2.0, 4.0]
+print(h_m_roth_primal_combinatorial(G, 2))  # 4.0
 ```
 
-| Backend | Methods | Separately installed native dependencies |
-| --- | --- | --- |
-| `python` | LP and combinatorial | None; LP uses the HiGHS solver included with SciPy |
-| `cpp` | Combinatorial | Eigen headers at build time; OpenMP |
-| `cpp-glpk` | LP | Eigen headers at build time; GLPK headers and library |
-| `cpp-highs` | LP | Eigen headers at build time; HiGHS headers and library; OpenMP |
+## Backends
 
-An unavailable backend raises an installation error. Unsupported combinations raise an argument error. Calls never switch to another backend automatically.
+| `backend` | Supported methods |
+| --- | --- |
+| `"python"` (default) | All LP and combinatorial methods |
+| `"cpp"` | All combinatorial methods, including primal with pruning |
+| `"cpp-glpk"`, `"cpp-highs"` | All LP methods |
+| `"cuda"` | Exhaustive primal (single height or profile), dual and MDS (generator or parity-check matrix) |
 
-## Evaluation
+For combinatorial methods, prefer C++ when the code length `n` and dimension `k` are small. For larger `n` and `k`, CUDA is worth trying on your workload.
 
-**Primal combinatorial** (`h_m_roth_primal_combinatorial`) is the default
-method for computing the height profile. It uses the Python backend by
-default; native-enabled installations can select `backend="cpp"`.
-
-The evaluation figures compare method runtimes across `(n, k, m)`
-configurations, with separate plots for Python and C++ implementations.
-Linear plots show absolute runtimes, while logarithmic plots make
-differences across orders of magnitude easier to compare.
-
-See [evaluation results](evaluation/README.md) for the figures, benchmark
-setup, and main observations.
-
-## Documentation and examples
-
-- [Installation and native builds](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md)
-- [API, backend selection, and numerical behavior](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/api.md)
-- Runnable examples: [basic usage](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/examples/basic_usage.py), [height profiles](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/examples/height_profile.py), and [backend comparison](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/examples/compare_backends.py)
-
-## License
-
-Licensed under the [MIT License](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/LICENSE).
+Build optional backends from source and select one with the `backend` keyword. `available_backends()` lists the choices on your machine. [Installation](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md) · [API reference](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/api.md) · [Examples](https://github.com/EricYJA/Analog-ECC-height-profile-methods/tree/main/examples) · [Performance guidance](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/evaluation/README.md)
 
 ## References
 
-The height definitions and published formulations come from these papers; the [method-to-formula mapping](docs/api.md#relationship-to-the-papers) also identifies derived variants:
+- Ron M. Roth (2020). [Analog Error-Correcting Codes](https://doi.org/10.1109/TIT.2020.2977918)
+- Anxiao Jiang (2024). [Analog Error-Correcting Codes: Designs and Analysis](https://doi.org/10.1109/TIT.2024.3454059)
+- Ron M. Roth, Ziyuan Zhu, Changcheng Yuan, Paul H. Siegel, and Anxiao Jiang (2026). [On the Height Profile of Analog Error-Correcting Codes](https://arxiv.org/abs/2602.20366)
 
-1. Ron M. Roth, “[Analog Error-Correcting Codes](https://doi.org/10.1109/TIT.2020.2977918),” *IEEE Transactions on Information Theory*, 66(7), 4075–4088, 2020.
-2. Anxiao Jiang, “[Analog Error-Correcting Codes: Designs and Analysis](https://doi.org/10.1109/TIT.2024.3454059),” *IEEE Transactions on Information Theory*, 70(11), 7740–7756, 2024.
-3. Ron M. Roth, Ziyuan Zhu, Changcheng Yuan, Paul H. Siegel, and Anxiao Jiang, “[On the Height Profile of Analog Error-Correcting Codes](https://arxiv.org/abs/2602.20366),” *2026 IEEE International Symposium on Information Theory (ISIT)*, also available as arXiv:2602.20366.
+## License
 
-## LLM related disclaimer
-This project uses LLM to help write code and generate documents, while the review/commit/management of the project is done by hand. 
+[MIT License](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/LICENSE). The project uses LLM assistance for code and documentation. The maintainers review and manage the project.

@@ -53,12 +53,13 @@ import numpy as np
 import scipy
 
 import analog_ecc_heights as heights
+from analog_ecc_heights._dispatch import supported_backends
 from analog_ecc_heights.py_backend._linalg import (
     generator_minimum_distance_exceeds_validated,
 )
 
 
-BACKENDS = ("python", "cpp", "cpp-glpk", "cpp-highs")
+BACKENDS = ("python", "cpp", "cpp-glpk", "cpp-highs", "cuda")
 METHOD_NAMES = (
     "h_m_roth_primal_lp",
     "h_m_roth_dual_lp",
@@ -118,9 +119,16 @@ def generator_to_parity_check(G):
 
 def parameter_triples(args):
     for n in range(args.n_min, args.n_max + 1):
+        if args.representative:
+            selected = {(2, 2), (n-2, 2)}
+            if n % 2 == 0 and n >= 8:
+                selected.add((n//2, 2))
+            if n in (10, 12):
+                selected.add((n//2, 3))
         for k in range(args.k_min, min(n - 2, args.k_max or n - 2) + 1):
             for m in range(args.m_min, min(n - k, args.m_max or n - k) + 1):
-                yield n, k, m
+                if not args.representative or (k, m) in selected:
+                    yield n, k, m
 
 
 def build_methods(backends):
@@ -128,10 +136,7 @@ def build_methods(backends):
         Method(name, backend)
         for name in METHOD_NAMES
         for backend in backends
-        if backend == "python" or (
-            backend == "cpp" if "combinatorial" in name
-            else backend in ("cpp-glpk", "cpp-highs")
-        )
+        if backend in supported_backends(name)
     ]
 
 
@@ -309,6 +314,8 @@ def prepare_output(args, backends, available):
     config.update(backends=backends, package_version=heights.__version__,
                   numpy_version=np.__version__, scipy_version=scipy.__version__,
                   python_version=platform.python_version())
+    if args.representative:
+        config["representative"] = True
     manifest = dict(schema_version=1, config=config,
                     unavailable_backends=[b for b in BACKENDS if b not in available])
     path = args.output_dir / "manifest.json"
@@ -430,6 +437,8 @@ def parse_args(argv=None):
     parser.add_argument("--m-min", type=positive_integer, default=2)
     parser.add_argument("--m-max", type=positive_integer, default=None)
     parser.add_argument("--samples", type=positive_integer, default=50)
+    parser.add_argument("--representative", action="store_true",
+                        help="sample (k,m)=(2,2) and (n-2,2) per length, plus (n/2,2) at even n >= 8 and (n/2,3) at n=10,12")
     parser.add_argument("--seed", type=int, default=20260924)
     parser.add_argument("--entry-bound", type=positive_integer, default=50,
                         help="sample P entries uniformly from integers in [-B, B] (default: 50)",

@@ -32,7 +32,7 @@ minimum-version = "build-system.requires"
 wheel.packages = ["src/analog_ecc_heights", "src/solve_m_height_cpp.py"]
 # Source installations also remain Python-only unless explicitly enabled.
 wheel.cmake = false
-wheel.exclude = ["analog_ecc_heights/cpp_backend/src/**", "**/__pycache__/**"]
+wheel.exclude = ["analog_ecc_heights/cpp_backend/src/**", "analog_ecc_heights/cuda_backend/src/**", "**/__pycache__/**"]
 cmake.build-type = "Release"
 # Opt in only the source files below; ignored research/build trees stay out.
 sdist.inclusion-mode = "explicit"
@@ -48,6 +48,7 @@ sdist.include = [
   "/src/analog_ecc_heights/py.typed",
   "/src/analog_ecc_heights/cpp_backend/src/*.cc",
   "/src/analog_ecc_heights/cpp_backend/src/*.hh",
+  "/src/analog_ecc_heights/cuda_backend/src/*",
   "/src/solve_m_height_cpp.py",
   "/tests/**/*.py",
   "/tests/native/test_main.cc",

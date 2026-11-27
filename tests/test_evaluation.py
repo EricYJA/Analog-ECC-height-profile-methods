@@ -49,6 +49,42 @@ def test_default_inclusive_sweep():
     assert len(triples) * args.samples == 22700
 
 
+def test_representative_sweep_covers_each_length_and_mds():
+    triples = list(benchmark.parameter_triples(benchmark.parse_args(["--representative"])))
+    assert len(triples) == len(set(triples)) == 31
+    for n in range(5, 17):
+        assert (n, 2, 2) in triples and (n, n-2, 2) in triples
+    assert (12, 6, 3) in triples
+
+
+def test_native_plot_includes_cuda_and_split_reuses_boundary(tmp_path):
+    pyplot = pytest.importorskip("matplotlib.pyplot")
+    spec = importlib.util.spec_from_file_location("roth_plot", SCRIPT.with_name("plot_eval_result.py"))
+    plot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plot)
+    source = tmp_path / "summary.csv"
+    with source.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["n", "k", "m", "method", "backend", "average_seconds"])
+        for n in (9, 10, 11):
+            for backend, seconds in (("python", 3), ("cpp", 2), ("cuda", 1)):
+                writer.writerow([n, 2, 2, "h_m_roth_primal_combinatorial", backend, seconds])
+    triples, series = plot.read_summary(source)
+    figure = plot.plot_backend(triples, series, "cpp", log_y=True)
+    try:
+        assert [line.get_ydata().tolist() for line in figure.axes[0].lines] == [[2]*3, [1]*3]
+        assert figure.axes[0].get_yscale() == "log"
+    finally:
+        pyplot.close(figure)
+    out = tmp_path / "figures"
+    assert plot.main(["--split-ranges", "--log-y", "--input", str(source), "--output-dir", str(out)]) == 0
+    small, large = [read_csv(out / span / "summary.csv") for span in ("5-10", "10-16")]
+    assert {r["n"] for r in small} == {"9", "10"}
+    assert {r["n"] for r in large} == {"10", "11"}
+    assert [r for r in small if r["n"] == "10"] == [r for r in large if r["n"] == "10"]
+    assert all((out / span / "runtime_cpp_log.pdf").is_file() for span in ("5-10", "10-16"))
+
+
 @pytest.mark.parametrize("entry_bound", ["0", "-1", "1.5"])
 def test_entry_bound_must_be_a_positive_integer(entry_bound):
     with pytest.raises(SystemExit) as exc:
@@ -148,9 +184,10 @@ def test_resume_requires_matching_entry_bound(tmp_path, monkeypatch, legacy):
 
 def test_method_selection_and_mds_applicability():
     methods = benchmark.build_methods(benchmark.BACKENDS)
-    assert len(methods) == 18
+    assert len(methods) == 23
+    assert {m.backend for m in methods if m.name.endswith("_pruning")} == {"python", "cpp"}
     assert {method.name for method in methods} == set(benchmark.METHOD_NAMES)
-    assert sum(method.applies(5, 2, 2) for method in methods) == 14
+    assert sum(method.applies(5, 2, 2) for method in methods) == 17
     assert all(method.applies(5, 2, 3) for method in methods)
     for method in methods:
         assert method.threads(4) == (4 if method.backend in ("cpp", "cpp-highs") else 1)

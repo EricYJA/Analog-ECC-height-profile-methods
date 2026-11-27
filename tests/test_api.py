@@ -83,8 +83,12 @@ def test_profiles_and_zero_redundancy():
 
 def test_missing_native_does_not_fall_back():
     from analog_ecc_heights.cpp_backend import adapter
-    with mock.patch.object(adapter, "load_native", side_effect=ImportError("missing test backend")):
+    from analog_ecc_heights import cuda_backend
+    with mock.patch.object(adapter, "load_native", side_effect=ImportError("missing test backend")), \
+         mock.patch.object(cuda_backend, "load_native", side_effect=ImportError("missing CUDA")):
         assert h.available_backends() == ["python"]
+        with pytest.raises(ImportError, match="missing CUDA"):
+            h.h_m_roth_mds_combinatorial(G, 1, backend="cuda")
         assert h.h_m_roth_primal_lp(G, 1) == pytest.approx(2.)
         with pytest.raises(ImportError, match="missing test backend"):
             h.h_m_roth_primal_lp(G, 1, backend="cpp-glpk")
@@ -116,15 +120,17 @@ def test_native_parallel_defaults():
         assert h.h_m_roth_primal_combinatorial(G, 1, backend="cpp", num_threads=2) == 2.
 
 
-@pytest.mark.parametrize("missing", ["cpp", "cpp-glpk", "cpp-highs"])
+@pytest.mark.parametrize("missing", ["cpp", "cpp-glpk", "cpp-highs", "cuda"])
 def test_backend_availability_is_independent(missing):
     from analog_ecc_heights.cpp_backend import adapter
+    from analog_ecc_heights import cuda_backend
     def load(backend):
         if backend == missing:
             raise ImportError("missing library")
         return object()
-    with mock.patch.object(adapter, "load_native", side_effect=load):
-        assert h.available_backends() == [b for b in ("python", "cpp", "cpp-glpk", "cpp-highs") if b != missing]
+    with mock.patch.object(adapter, "load_native", side_effect=load), \
+         mock.patch.object(cuda_backend, "load_native", side_effect=lambda: load("cuda")):
+        assert h.available_backends() == [b for b in ("python", "cpp", "cpp-glpk", "cpp-highs", "cuda") if b != missing]
 
 
 def test_installed_native_missing_highs_does_not_use_glpk():
