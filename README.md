@@ -18,6 +18,14 @@ Use an existing Python environment or follow the [environment setup guide](https
 
 The default installation does not invoke CMake or require a compiler, Eigen, GLPK, or a separately installed HiGHS library. Native support is an optional source build of this same distribution; see [native installation](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md#install-optional-native-backends). To install from a checkout, see [source installation](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md#get-the-source).
 
+**Recommended for C++ combinatorial methods.** First make sure Eigen headers, Python development headers, and a C++17 compiler with OpenMP support are installed. From the root of a cloned repository or extracted source release, run
+
+```bash
+python -m pip install . -Cwheel.cmake=true
+```
+
+The `.` refers to the current directory containing `pyproject.toml`. The flag enables the native build, which builds the combinatorial extension by default. After installation, pass `backend="cpp"` when calling a combinatorial method.
+
 ## Use
 
 ```python
