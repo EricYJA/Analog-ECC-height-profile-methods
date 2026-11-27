@@ -8,4 +8,4 @@ export PYTHONPATH="/tmp/ecc-overlay/package${PYTHONPATH:+:$PYTHONPATH}"
     --backends python cpp cpp-glpk cpp-highs cuda \
   && python plot_eval_result.py \
     --input ../build/evaluation/full/summary.csv \
-    --split-ranges --output-dir evaluation/figures
+    --split-ranges --output-dir ./figures

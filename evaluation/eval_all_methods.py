@@ -25,7 +25,8 @@ after changing implementations. Run only one process per output directory.
 
 Agreement covers all applicable selected methods/backends and requires finite
 heights. Pairwise comparisons use math.isclose (symmetric relative tolerance).
-MDS methods apply only at m=n-k. Averages include successful finite calls only;
+LP methods are benchmarked only for n < 10. MDS methods apply only at m=n-k.
+Averages include successful finite calls only;
 counts and statuses expose failures and sampling shortfalls. An empty agreement
 cell means incomplete, unless an observed failure already establishes False.
 Exit codes: 0 = complete and agreeing, 1 = incomplete/disagreement/method error,
@@ -91,6 +92,9 @@ class Method:
     @property
     def key(self):
         return f"{self.name}:{self.backend}"
+
+    def benchmark_at_length(self, n):
+        return n < 10 or not self.name.endswith("_lp")
 
     def applies(self, n, k, m):
         return "_mds_" not in self.name or m == n - k
@@ -345,10 +349,17 @@ def run(args):
     missing = set(backends) - set(available)
     if missing:
         raise ValueError(f"Requested backends are unavailable: {', '.join(sorted(missing))}")
-    methods = build_methods(backends)
+    selected_methods = build_methods(backends)
     triples = list(parameter_triples(args))
     if not triples:
         raise ValueError("The requested ranges contain no valid (n,k,m) triples.")
+    methods_by_n = {
+        n: [method for method in selected_methods if method.benchmark_at_length(n)]
+        for n in {triple[0] for triple in triples}
+    }
+    triples = [triple for triple in triples if methods_by_n[triple[0]]]
+    if not triples:
+        raise ValueError("Only LP backends were selected, and LP timing requires n < 10.")
     prepare_output(args, backends, available)
     print(f"{len(triples)} triples, {args.samples} matrices each; backends: {', '.join(backends)}", flush=True)
     unavailable = [b for b in BACKENDS if b not in available]
@@ -356,24 +367,27 @@ def run(args):
         print(f"Unavailable backends (excluded): {', '.join(unavailable)}", flush=True)
 
     summaries = {}
-    needs_work = False
+    pending_methods = set()
     # Rebuild derived CSVs from authoritative checkpoints; a crash between
     # saving a result and writing CSV can neither lose nor duplicate results.
     with (args.output_dir / "details.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=DETAIL_FIELDS)
         writer.writeheader()
         for triple in triples:
+            methods = methods_by_n[triple[0]]
             path = checkpoint_path(args.output_dir, triple)
             state = load_state(path, triple, args.seed)
             summaries[triple] = list(summary_rows(state, methods, args))
             writer.writerows(detail_rows(state, methods, args, path))
-            needs_work |= summaries[triple][0]["completed_samples"] < args.samples
+            if summaries[triple][0]["completed_samples"] < args.samples:
+                pending_methods.update(methods)
         stream.flush()
         write_summary(args.output_dir, summaries)
-        if needs_work:
+        if pending_methods:
             print("Warming up selected methods (untimed)...", flush=True)
-            warm_up(methods, args)
+            warm_up([method for method in selected_methods if method in pending_methods], args)
         for triple in triples:
+            methods = methods_by_n[triple[0]]
             path = checkpoint_path(args.output_dir, triple)
             state = load_state(path, triple, args.seed)
             applicable = [method for method in methods if method.applies(*triple)]

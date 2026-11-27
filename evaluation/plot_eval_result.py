@@ -15,6 +15,7 @@ The runtime_cpp figures compare cpp, cpp-glpk, cpp-highs and cuda directly.
 The runtime_python figures show the Python methods. Averages are already computed over successful calls by the
 benchmark, including partial runs. Missing/nonfinite timings and inapplicable
 methods leave gaps; all figures use the same numerically sorted (n, k, m) axis.
+LP timings appear only for n < 10, including when reading older summaries.
 """
 
 from __future__ import annotations
@@ -44,6 +45,10 @@ BACKEND_STYLES = {
 }
 
 
+def include_timing(row, n):
+    return n < 10 or not row["method"].endswith("_lp")
+
+
 def read_summary(path):
     """Return all triples and per-method/backend timings without filling gaps."""
     triples = set()
@@ -60,6 +65,8 @@ def read_summary(path):
                 continue
             try:
                 triple = tuple(int(row[name]) for name in ("n", "k", "m"))
+                if not include_timing(row, triple[0]):
+                    continue
                 raw_seconds = row["average_seconds"]
                 seconds = float(raw_seconds) if raw_seconds else math.nan
             except (TypeError, ValueError) as exc:
@@ -90,7 +97,10 @@ def write_range_summary(source, destination, first, last):
         reader = csv.DictReader(src)
         writer = csv.DictWriter(dst, fieldnames=reader.fieldnames, lineterminator="\n")
         writer.writeheader()
-        writer.writerows(row for row in reader if first <= int(row["n"]) <= last)
+        for row in reader:
+            n = int(row["n"])
+            if first <= n <= last and include_timing(row, n):
+                writer.writerow(row)
 
 
 def plot_backend(triples, series, backend_group, *, log_y=False):

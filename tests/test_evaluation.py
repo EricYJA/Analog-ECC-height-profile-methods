@@ -67,9 +67,11 @@ def test_native_plot_includes_cuda_and_split_reuses_boundary(tmp_path):
         writer = csv.writer(stream)
         writer.writerow(["n", "k", "m", "method", "backend", "average_seconds"])
         for n in (9, 10, 11):
+            writer.writerow([n, 2, 2, "h_m_roth_primal_lp", "python", 4])
             for backend, seconds in (("python", 3), ("cpp", 2), ("cuda", 1)):
                 writer.writerow([n, 2, 2, "h_m_roth_primal_combinatorial", backend, seconds])
     triples, series = plot.read_summary(source)
+    assert series[("h_m_roth_primal_lp", "python")] == {(9, 2, 2): 4}
     figure = plot.plot_backend(triples, series, "cpp", log_y=True)
     try:
         assert [line.get_ydata().tolist() for line in figure.axes[0].lines] == [[2]*3, [1]*3]
@@ -81,6 +83,7 @@ def test_native_plot_includes_cuda_and_split_reuses_boundary(tmp_path):
     small, large = [read_csv(out / span / "summary.csv") for span in ("5-10", "10-16")]
     assert {r["n"] for r in small} == {"9", "10"}
     assert {r["n"] for r in large} == {"10", "11"}
+    assert [r["n"] for r in small + large if r["method"].endswith("_lp")] == ["9"]
     assert [r for r in small if r["n"] == "10"] == [r for r in large if r["n"] == "10"]
     assert all((out / span / "runtime_cpp_log.pdf").is_file() for span in ("5-10", "10-16"))
 
@@ -190,7 +193,28 @@ def test_method_selection_and_mds_applicability():
     assert sum(method.applies(5, 2, 2) for method in methods) == 17
     assert all(method.applies(5, 2, 3) for method in methods)
     for method in methods:
+        assert method.benchmark_at_length(9)
+        assert method.benchmark_at_length(10) == (not method.name.endswith("_lp"))
         assert method.threads(4) == (4 if method.backend in ("cpp", "cpp-highs") else 1)
+
+
+def test_lp_cutoff_on_fresh_and_resumed_benchmarks(tmp_path, monkeypatch):
+    args = small_args(tmp_path, "--n-min", "9", "--n-max", "10", "--samples", "1")
+    monkeypatch.setattr(benchmark, "warm_up", lambda *a: None)
+    monkeypatch.setattr(benchmark, "evaluate", lambda *a: fake_result())
+    assert benchmark.run(args) == 0
+    path = benchmark.checkpoint_path(args.output_dir, (10, 2, 2))
+    state = json.loads(path.read_text())
+    results = state["samples"][0]["results"]
+    assert results and all("_lp:" not in key for key in results)
+    results["h_m_roth_dual_lp:python"] = fake_result(value=999.)
+    benchmark.write_json(path, state)
+    args.resume = True
+    assert benchmark.run(args) == 0
+    for filename in ("summary.csv", "details.csv"):
+        rows = read_csv(args.output_dir / filename)
+        assert {r["n"] for r in rows if r["method"].endswith("_lp")} == {"9"}
+        assert any(r["n"] == "10" and r["all_methods_agree"] == "True" for r in rows)
 
 
 def test_agreement_is_pairwise_and_requires_completed_finite_results(tmp_path):
