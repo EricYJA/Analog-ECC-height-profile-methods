@@ -16,6 +16,7 @@ The runtime_python figures show the Python methods. Averages are already compute
 benchmark, including partial runs. Missing/nonfinite timings and inapplicable
 methods leave gaps; all figures use the same numerically sorted (n, k, m) axis.
 LP timings appear only for n < 10, including when reading older summaries.
+Python timings at n=16 are excluded, including when reading older summaries.
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ BACKEND_STYLES = {
 
 
 def include_timing(row, n):
+    if n == 16 and row["backend"] == "python":
+        return False
     return n < 10 or not row["method"].endswith("_lp")
 
 

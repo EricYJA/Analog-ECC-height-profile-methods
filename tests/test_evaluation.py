@@ -66,15 +66,17 @@ def test_native_plot_includes_cuda_and_split_reuses_boundary(tmp_path):
     with source.open("w", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(["n", "k", "m", "method", "backend", "average_seconds"])
-        for n in (9, 10, 11):
+        for n in (9, 10, 11, 15, 16):
             writer.writerow([n, 2, 2, "h_m_roth_primal_lp", "python", 4])
             for backend, seconds in (("python", 3), ("cpp", 2), ("cuda", 1)):
                 writer.writerow([n, 2, 2, "h_m_roth_primal_combinatorial", backend, seconds])
     triples, series = plot.read_summary(source)
     assert series[("h_m_roth_primal_lp", "python")] == {(9, 2, 2): 4}
+    python_timings = series[("h_m_roth_primal_combinatorial", "python")]
+    assert (15, 2, 2) in python_timings and (16, 2, 2) not in python_timings
     figure = plot.plot_backend(triples, series, "cpp", log_y=True)
     try:
-        assert [line.get_ydata().tolist() for line in figure.axes[0].lines] == [[2]*3, [1]*3]
+        assert [line.get_ydata().tolist() for line in figure.axes[0].lines] == [[2]*5, [1]*5]
         assert figure.axes[0].get_yscale() == "log"
     finally:
         pyplot.close(figure)
@@ -82,7 +84,8 @@ def test_native_plot_includes_cuda_and_split_reuses_boundary(tmp_path):
     assert plot.main(["--split-ranges", "--log-y", "--input", str(source), "--output-dir", str(out)]) == 0
     small, large = [read_csv(out / span / "summary.csv") for span in ("5-10", "10-16")]
     assert {r["n"] for r in small} == {"9", "10"}
-    assert {r["n"] for r in large} == {"10", "11"}
+    assert {r["n"] for r in large} == {"10", "11", "15", "16"}
+    assert {r["backend"] for r in large if r["n"] == "16"} == {"cpp", "cuda"}
     assert [r["n"] for r in small + large if r["method"].endswith("_lp")] == ["9"]
     assert [r for r in small if r["n"] == "10"] == [r for r in large if r["n"] == "10"]
     assert all((out / span / "runtime_cpp_log.pdf").is_file() for span in ("5-10", "10-16"))
@@ -195,6 +198,9 @@ def test_method_selection_and_mds_applicability():
     for method in methods:
         assert method.benchmark_at_length(9)
         assert method.benchmark_at_length(10) == (not method.name.endswith("_lp"))
+        assert method.benchmark_at_length(16) == (
+            not method.name.endswith("_lp") and method.backend != "python"
+        )
         assert method.threads(4) == (4 if method.backend in ("cpp", "cpp-highs") else 1)
 
 
@@ -215,6 +221,51 @@ def test_lp_cutoff_on_fresh_and_resumed_benchmarks(tmp_path, monkeypatch):
         rows = read_csv(args.output_dir / filename)
         assert {r["n"] for r in rows if r["method"].endswith("_lp")} == {"9"}
         assert any(r["n"] == "10" and r["all_methods_agree"] == "True" for r in rows)
+
+
+def test_resume_skips_python_at_n16_and_reuses_native_results(tmp_path, monkeypatch):
+    args = small_args(tmp_path, "--n-min", "15", "--n-max", "16", "--samples", "1",
+                      "--backends", "python", "cpp", "cuda")
+    monkeypatch.setattr(benchmark.heights, "available_backends", lambda: args.backends)
+    monkeypatch.setattr(benchmark, "warm_up", lambda *a: None)
+    monkeypatch.setattr(benchmark, "evaluate", lambda *a: fake_result())
+    assert benchmark.run(args) == 0
+    path = benchmark.checkpoint_path(args.output_dir, (16, 2, 2))
+    state = json.loads(path.read_text())
+    sample, = state["samples"]
+    results = sample["results"]
+    assert results and all(not key.endswith(":python") for key in results)
+
+    # Recreate a partial checkpoint and manifest from before the exclusion.
+    results["h_m_roth_primal_combinatorial:python"] = fake_result(value=999.)
+    missing = "h_m_roth_primal_combinatorial:cuda"
+    del results[missing]
+    benchmark.write_json(path, state)
+    manifest_path = args.output_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    del manifest["excluded_backends_by_n"]
+    benchmark.write_json(manifest_path, manifest)
+
+    resumed_calls = []
+
+    def finish(method, *unused):
+        resumed_calls.append(method.key)
+        return fake_result()
+
+    monkeypatch.setattr(benchmark, "evaluate", finish)
+    args.resume = True
+    assert benchmark.run(args) == 0
+    assert resumed_calls == [missing]
+    resumed = json.loads(path.read_text())["samples"][0]["results"]
+    assert resumed == {**results, missing: fake_result()}
+    manifest["excluded_backends_by_n"] = {"16": ["python"]}
+    assert json.loads(manifest_path.read_text()) == manifest
+    for filename in ("summary.csv", "details.csv"):
+        rows = read_csv(args.output_dir / filename)
+        assert {r["backend"] for r in rows if r["n"] == "15"} == {"python", "cpp", "cuda"}
+        n16 = [r for r in rows if r["n"] == "16"]
+        assert {r["backend"] for r in n16} == {"cpp", "cuda"}
+        assert all(r["all_methods_agree"] == "True" for r in n16)
 
 
 def test_agreement_is_pairwise_and_requires_completed_finite_results(tmp_path):

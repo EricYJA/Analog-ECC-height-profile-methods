@@ -6,7 +6,8 @@ Run from the repository root with the package installed::
     python evaluation/eval_all_methods.py --output-dir evaluation/roth_results --resume
 
 Defaults sweep 5 <= n <= 16, 2 <= k <= n-2, 2 <= m <= n-k,
-with 50 accepted matrices per triple. Candidates are G=[I_k | P], with entries
+with 50 accepted matrices per triple. The Python backend is skipped at n=16.
+Candidates are G=[I_k | P], with entries
 of P drawn uniformly from the integers in [-50, 50]. --entry-bound B changes
 that range to [-B, B]. A small run is, for example::
 
@@ -15,7 +16,9 @@ that range to [-B, B]. A small run is, for example::
 summary.csv contains method/backend averages; details.csv contains individual
 results. checkpoints/*.json store the actual matrices, RNG state, and each
 completed call. Resume requires the same experiment options (including the
-entry bound) and installed backends. Older manifests without an entry bound
+entry bound) and installed backends. At n=16, any saved Python results remain
+in the checkpoints; the resumed benchmark uses only the selected native
+methods for completion and agreement. Older manifests without an entry bound
 use 5 and require --entry-bound 5 on resume. Use a new output directory when
 changing the bound to keep sampling distributions separate.
 --max-attempts is a per-matrix sampling budget for each invocation;
@@ -94,6 +97,8 @@ class Method:
         return f"{self.name}:{self.backend}"
 
     def benchmark_at_length(self, n):
+        if n == 16 and self.backend == "python":
+            return False
         return n < 10 or not self.name.endswith("_lp")
 
     def applies(self, n, k, m):
@@ -322,6 +327,8 @@ def prepare_output(args, backends, available):
         config["representative"] = True
     manifest = dict(schema_version=1, config=config,
                     unavailable_backends=[b for b in BACKENDS if b not in available])
+    if args.n_max == 16 and "python" in backends:
+        manifest["excluded_backends_by_n"] = {"16": ["python"]}
     path = args.output_dir / "manifest.json"
     if args.resume:
         if not path.exists():
@@ -335,6 +342,10 @@ def prepare_output(args, backends, available):
             raise ValueError("Resume configuration differs from manifest.json; use the same "
                              "experiment options and environment, or a new output directory. "
                              "Older manifests without entry_bound require --entry-bound 5.")
+        exclusions = manifest.get("excluded_backends_by_n")
+        if exclusions is not None and previous.get("excluded_backends_by_n") != exclusions:
+            previous["excluded_backends_by_n"] = exclusions
+            write_json(path, previous)
     else:
         if args.output_dir.exists() and any(args.output_dir.iterdir()):
             raise ValueError("Output directory is not empty; use --resume or a new directory.")
@@ -359,7 +370,8 @@ def run(args):
     }
     triples = [triple for triple in triples if methods_by_n[triple[0]]]
     if not triples:
-        raise ValueError("Only LP backends were selected, and LP timing requires n < 10.")
+        raise ValueError("No selected methods apply at the requested code lengths. "
+                         "LP timing requires n < 10 and Python is skipped at n=16.")
     prepare_output(args, backends, available)
     print(f"{len(triples)} triples, {args.samples} matrices each; backends: {', '.join(backends)}", flush=True)
     unavailable = [b for b in BACKENDS if b not in available]

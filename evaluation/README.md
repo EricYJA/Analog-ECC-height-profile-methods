@@ -21,6 +21,9 @@ MDS methods are evaluated only at `m = n - k`. [Benchmark script](eval_all_metho
 Linear plots show absolute runtimes. Log plots make it easier to compare
 methods whose runtimes differ by orders of magnitude. The benchmark and plots
 include primal and dual LP timings only for `n < 10` across all backends.
+At `n = 16`, the benchmark and plots exclude Python. Resuming a run keeps
+earlier Python results in its checkpoints and uses the selected native methods
+for completion and agreement at `n = 16`.
 
 ## Main observations
 
