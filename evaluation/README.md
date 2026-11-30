@@ -2,7 +2,7 @@
 
 **Primal combinatorial** (`h_m_roth_primal_combinatorial`) is the default
 method for computing the height profile. The default backend is `python`.
-Native-enabled installations can select `backend="cpp"`.
+With the corresponding native backend installed, select `backend="cpp"` or `backend="cuda"`.
 
 ## Benchmark and figures
 
@@ -27,13 +27,30 @@ for completion and agreement at `n = 16`.
 
 ## Main observations
 
-- For the plotted cases with `5 <= n < 10`, Python primal combinatorial was
-  faster than both Python LP methods. C++ primal combinatorial was faster
-  than its Python counterpart throughout that range.
-- C++ pruning helped most in some high-dimension cases. At
-  `(n, k, m) = (16, 14, 2)`, it reduced average primal runtime from about
-  2.57 ms to 0.19 ms. At `(14, 7, 2)`, both versions took about 1.3 ms.
-- Dual and MDS methods can be faster when `m = n - k`. At `(16, 14, 2)`,
-  the C++ parity-check forms of both methods took about 0.06 ms each.
-- For primal combinatorial, C++ was faster on the plotted small codes, while
-  CUDA was faster on some larger cases, including `(16, 8, 2)`.
+At `n = 16` and `m = 2`, CUDA sped up exhaustive primal at both dimensions
+shown below. The fastest method changed with the code rate. Times are mean
+milliseconds per single-height call over 50 samples, with 16 threads for C++.
+The dual timings use a precomputed parity-check matrix `H`.
+[Source CSV](figures/10-16/summary.csv) · [C++ and CUDA figure (log scale)](figures/10-16/runtime_cpp_log.pdf)
+
+| `(n, k, m)` | C++ exhaustive primal | CUDA exhaustive primal | C++ pruned primal | C++ dual from `H` | CUDA dual from `H` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `(16, 8, 2)` | 4.42 | 2.05 | 3.33 | 14.48 | **1.02** |
+| `(16, 13, 2)` | 4.04 | 1.36 | 0.58 | **0.095** | 0.23 |
+
+The CUDA primal kernel evaluates sign patterns in parallel across GPU lanes.
+Python and C++ also offer a pruned primal method that uses bounds to skip
+whole branches of the sign search. The savings depend on the input. At
+`(14, 7, 2)`, pruning reduced the C++ mean from 1.38 to 1.18 ms. At
+`(16, 14, 2)`, it reduced the mean from 1.80 to 0.174 ms.
+
+For high-rate codes, the parity-check dual method avoids the primal sign
+search and factors matrices of size `(n - k) × (n - k)`. At `(16, 13, 2)`
+these are only `3 × 3`, and C++ dual from `H` was the fastest measured method.
+At `(16, 14, 2)`, the height index equals the redundancy, so the specialized
+MDS method also applies to the sampled codes. The C++ parity-check forms of
+dual and MDS each took about 0.06 ms.
+
+For the plotted small codes (`5 <= n < 10`), C++ exhaustive primal was faster
+than CUDA exhaustive primal. It also outperformed Python primal combinatorial,
+which was faster than both Python LP methods in that range. [Source CSV](figures/5-10/summary.csv)

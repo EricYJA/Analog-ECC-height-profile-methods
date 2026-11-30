@@ -37,9 +37,9 @@ print(h_m_roth_primal_combinatorial(G, 2))  # 4.0
 | `"cpp-glpk"`, `"cpp-highs"` | All LP methods |
 | `"cuda"` | Exhaustive primal (single height or profile), dual and MDS (generator or parity-check matrix) |
 
-For combinatorial methods, prefer C++ when the code length `n` and dimension `k` are small. For larger `n` and `k`, CUDA is worth trying on your workload.
+For small codes, start with C++. When the exhaustive search is large, try CUDA. At `(n, k, m) = (16, 8, 2)`, CUDA computed a single primal height about twice as fast as 16-thread C++. For a single height of a high-rate code, where the redundancy `n - k` is small, try `h_m_roth_dual_combinatorial_parity(H, m, backend="cpp")` first if you already have the parity-check matrix `H`. [Benchmark results](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/evaluation/README.md#main-observations)
 
-Build optional backends from source and select one with the `backend` keyword. `available_backends()` lists the choices on your machine. [Installation](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md) · [API reference](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/api.md) · [Examples](https://github.com/EricYJA/Analog-ECC-height-profile-methods/tree/main/examples) · [Performance guidance](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/evaluation/README.md)
+Build optional backends from source and select one with the `backend` keyword. `available_backends()` lists the choices on your machine. [Installation](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/installation.md) · [API reference](https://github.com/EricYJA/Analog-ECC-height-profile-methods/blob/main/docs/api.md) · [Examples](https://github.com/EricYJA/Analog-ECC-height-profile-methods/tree/main/examples)
 
 ## References
 
